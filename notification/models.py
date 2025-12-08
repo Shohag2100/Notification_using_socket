@@ -70,3 +70,24 @@ class UserSession(models.Model):
     
     def __str__(self):
         return f"{self.user.username} - {self.session_id}"
+
+
+class UserLocation(models.Model):
+    """Track user's current location while using the app"""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='current_location')
+    latitude = models.FloatField()  # GPS latitude (-90 to 90)
+    longitude = models.FloatField()  # GPS longitude (-180 to 180)
+    accuracy = models.FloatField(null=True, blank=True)  # Accuracy in meters
+    altitude = models.FloatField(null=True, blank=True)  # Altitude in meters
+    address = models.CharField(max_length=255, blank=True)  # Reverse geocoded address
+    city = models.CharField(max_length=100, blank=True)
+    country = models.CharField(max_length=100, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)  # Last location update time
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        verbose_name = 'User Location'
+        verbose_name_plural = 'User Locations'
+    
+    def __str__(self):
+        return f"{self.user.username} - ({self.latitude}, {self.longitude})"

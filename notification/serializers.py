@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from notification.models import Message, Notification, UserSession
+from notification.models import Message, Notification, UserSession, UserLocation
 from account.serializers import UserSerializer
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -35,3 +35,19 @@ class UserSessionSerializer(serializers.ModelSerializer):
         model = UserSession
         fields = ['id', 'user', 'session_id', 'ip_address', 'user_agent', 'connected_at', 'disconnected_at', 'is_active']
         read_only_fields = ['id', 'user', 'connected_at', 'disconnected_at']
+
+
+class UserLocationSerializer(serializers.ModelSerializer):
+    user = UserSerializer(read_only=True)
+    
+    class Meta:
+        model = UserLocation
+        fields = ['id', 'user', 'latitude', 'longitude', 'accuracy', 'altitude', 'address', 'city', 'country', 'updated_at', 'created_at']
+        read_only_fields = ['id', 'user', 'updated_at', 'created_at']
+
+
+class UpdateLocationSerializer(serializers.ModelSerializer):
+    """Serializer for updating user location"""
+    class Meta:
+        model = UserLocation
+        fields = ['latitude', 'longitude', 'accuracy', 'altitude', 'address', 'city', 'country']

@@ -1,7 +1,7 @@
 import json
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
-from notification.models import Message, Notification, UserSession
+from notification.models import Message, Notification, UserSession, UserLocation
 from account.models import User
 from django.utils import timezone
 from datetime import timedelta
@@ -82,6 +82,9 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             
             elif message_type == 'get_unread':
                 await self.handle_get_unread()
+            
+            elif message_type == 'update_location':
+                await self.handle_update_location(data)
         
         except json.JSONDecodeError:
             await self.send(text_data=json.dumps({
@@ -153,6 +156,81 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             'count': unread_count
         }))
     
+    async def handle_update_location(self, data):
+        """Handle location update"""
+        latitude = data.get('latitude')
+        longitude = data.get('longitude')
+        accuracy = data.get('accuracy')
+        altitude = data.get('altitude')
+        address = data.get('address', '')
+        city = data.get('city', '')
+        country = data.get('country', '')
+        
+        if latitude is None or longitude is None:
+            await self.send(text_data=json.dumps({
+                'type': 'error',
+                'message': 'latitude and longitude are required'
+            }))
+            return
+        
+        # Validate coordinates
+        if not (-90 <= latitude <= 90) or not (-180 <= longitude <= 180):
+            await self.send(text_data=json.dumps({
+                'type': 'error',
+                'message': 'Invalid latitude or longitude'
+            }))
+            return
+        
+        try:
+            location = await database_sync_to_async(self.update_user_location)(
+                latitude, longitude, accuracy, altitude, address, city, country
+            )
+            
+            # Broadcast location update to all users
+            await self.channel_layer.group_send(
+                "notification_all",
+                {
+                    "type": "user_location_updated",
+                    "user_id": self.user_id,
+                    "username": self.user.username,
+                    "latitude": latitude,
+                    "longitude": longitude,
+                    "city": city,
+                    "country": country,
+                    "timestamp": timezone.now().isoformat(),
+                }
+            )
+            
+            await self.send(text_data=json.dumps({
+                'type': 'location_updated',
+                'latitude': latitude,
+                'longitude': longitude,
+                'city': city,
+                'country': country,
+                'status': 'success'
+            }))
+        except Exception as e:
+            await self.send(text_data=json.dumps({
+                'type': 'error',
+                'message': str(e)
+            }))
+    
+    def update_user_location(self, latitude, longitude, accuracy, altitude, address, city, country):
+        """Update user location in database"""
+        location, created = UserLocation.objects.update_or_create(
+            user=self.user,
+            defaults={
+                'latitude': latitude,
+                'longitude': longitude,
+                'accuracy': accuracy,
+                'altitude': altitude,
+                'address': address,
+                'city': city,
+                'country': country,
+            }
+        )
+        return location
+    
     def get_unread_count(self):
         """Get unread messages count"""
         return Message.objects.filter(receiver=self.user, is_read=False).count()
@@ -197,6 +275,19 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             'user_id': event['user_id'],
             'username': event['username'],
             'message': f'You have been offline for {event["hours"]} hours',
+            'timestamp': event['timestamp'],
+        }))
+    
+    async def user_location_updated(self, event):
+        """Broadcast user location update"""
+        await self.send(text_data=json.dumps({
+            'type': 'user_location_updated',
+            'user_id': event['user_id'],
+            'username': event['username'],
+            'latitude': event['latitude'],
+            'longitude': event['longitude'],
+            'city': event['city'],
+            'country': event['country'],
             'timestamp': event['timestamp'],
         }))
     

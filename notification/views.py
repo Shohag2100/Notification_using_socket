@@ -2,10 +2,11 @@ from rest_framework import viewsets, status, generics
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from notification.models import Message, Notification, UserSession
+from notification.models import Message, Notification, UserSession, UserLocation
 from notification.serializers import (
     MessageSerializer, CreateMessageSerializer,
-    NotificationSerializer, UserSessionSerializer
+    NotificationSerializer, UserSessionSerializer,
+    UserLocationSerializer, UpdateLocationSerializer
 )
 from account.models import User
 from django.utils import timezone
@@ -183,4 +184,118 @@ class UserSessionViewSet(viewsets.ModelViewSet):
             return Response(serializer.data)
         except UserSession.DoesNotExist:
             return Response({'detail': 'Session not found'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class UserLocationViewSet(viewsets.ViewSet):
+    """User location tracking endpoints"""
+    permission_classes = [IsAuthenticated]
+    
+    @action(detail=False, methods=['post'])
+    def update_location(self, request):
+        """Update user's current location"""
+        serializer = UpdateLocationSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            latitude = serializer.validated_data.get('latitude')
+            longitude = serializer.validated_data.get('longitude')
+            
+            # Validate coordinates
+            if not (-90 <= latitude <= 90) or not (-180 <= longitude <= 180):
+                return Response(
+                    {'detail': 'Invalid latitude or longitude'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            location, created = UserLocation.objects.update_or_create(
+                user=request.user,
+                defaults={
+                    'latitude': latitude,
+                    'longitude': longitude,
+                    'accuracy': serializer.validated_data.get('accuracy'),
+                    'altitude': serializer.validated_data.get('altitude'),
+                    'address': serializer.validated_data.get('address', ''),
+                    'city': serializer.validated_data.get('city', ''),
+                    'country': serializer.validated_data.get('country', ''),
+                }
+            )
+            
+            result_serializer = UserLocationSerializer(location)
+            return Response(result_serializer.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+        
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=False, methods=['get'])
+    def my_location(self, request):
+        """Get current user's location"""
+        try:
+            location = UserLocation.objects.get(user=request.user)
+            serializer = UserLocationSerializer(location)
+            return Response(serializer.data)
+        except UserLocation.DoesNotExist:
+            return Response(
+                {'detail': 'Location not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=False, methods=['get'])
+    def nearby_users(self, request):
+        """Get nearby users within specified radius (in kilometers)"""
+        radius_km = request.query_params.get('radius', 5)  # Default 5km
+        
+        try:
+            user_location = UserLocation.objects.get(user=request.user)
+            lat = user_location.latitude
+            lon = user_location.longitude
+            
+            # Simple distance calculation (Haversine formula approximation)
+            from django.db.models import FloatField
+            from django.db.models.functions import ACos, Cos, Radians, Sin
+            import math
+            
+            # Convert radius to degrees (rough approximation: 1 degree ≈ 111 km)
+            radius_degrees = float(radius_km) / 111.0
+            
+            nearby = UserLocation.objects.filter(
+                latitude__gte=lat - radius_degrees,
+                latitude__lte=lat + radius_degrees,
+                longitude__gte=lon - radius_degrees,
+                longitude__lte=lon + radius_degrees,
+            ).exclude(user=request.user)
+            
+            serializer = UserLocationSerializer(nearby, many=True)
+            return Response({
+                'radius_km': radius_km,
+                'center': {
+                    'latitude': lat,
+                    'longitude': lon
+                },
+                'nearby_users': serializer.data
+            })
+        except UserLocation.DoesNotExist:
+            return Response(
+                {'detail': 'Your location not found. Update location first.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=False, methods=['get'])
+    def user_location(self, request):
+        """Get specific user's location (public endpoint)"""
+        user_id = request.query_params.get('user_id')
+        
+        if not user_id:
+            return Response(
+                {'detail': 'user_id parameter required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            user = User.objects.get(id=user_id)
+            location = UserLocation.objects.get(user=user)
+            serializer = UserLocationSerializer(location)
+            return Response(serializer.data)
+        except (User.DoesNotExist, UserLocation.DoesNotExist):
+            return Response(
+                {'detail': 'User or location not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
 

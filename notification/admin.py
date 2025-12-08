@@ -1,5 +1,5 @@
 from django.contrib import admin
-from notification.models import Message, Notification, UserSession
+from notification.models import Message, Notification, UserSession, UserLocation
 
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
@@ -21,4 +21,11 @@ class UserSessionAdmin(admin.ModelAdmin):
     list_filter = ['is_active', 'connected_at']
     search_fields = ['user__username', 'session_id']
     readonly_fields = ['connected_at', 'disconnected_at']
+
+@admin.register(UserLocation)
+class UserLocationAdmin(admin.ModelAdmin):
+    list_display = ['id', 'user', 'latitude', 'longitude', 'city', 'updated_at']
+    list_filter = ['updated_at', 'city', 'country']
+    search_fields = ['user__username', 'address', 'city', 'country']
+    readonly_fields = ['created_at', 'updated_at']
 
